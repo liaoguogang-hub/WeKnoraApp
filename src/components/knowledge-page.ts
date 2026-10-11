@@ -52,6 +52,8 @@ export class LlKnowledgePage extends LitElement {
   @state() private dlMap: Record<string, DownloadedInfo> = {};
   /** 详情页内联提示（下载/打开结果） */
   @state() private detailMsg = '';
+  /** 当前提示是否为粘性（错误/结果，不自动消失） */
+  @state() private detailSticky = false;
   /** 原生下载进度（大文件用） */
   @state() private dlProgress: { received: number; total: number } = { received: 0, total: 0 };
 
@@ -118,9 +120,46 @@ export class LlKnowledgePage extends LitElement {
     this._toastTimer = setTimeout(() => { this.toast = ''; }, 2500);
   }
 
-  private detailSay(msg: string) {
+  /**
+   * 详情页提示。
+   *
+   * ⚠️ sticky=true 用于**错误和最终结果**：以前所有提示都在 3 秒后自动清空，
+   * 而下载失败的信息可能很长（服务端 JSON 一大段），用户根本来不及看清就消失了，
+   * 表现为「点了下载，闪一下就没了，也不知道为什么」。
+   * 现在错误会一直留在详情页，直到用户换文件或重新发起下载。
+   */
+  private detailSay(msg: string, opts?: { sticky?: boolean }) {
     this.detailMsg = msg;
-    setTimeout(() => { if (this.detailMsg === msg) this.detailMsg = ''; }, 3000);
+    this.detailSticky = !!opts?.sticky;
+    if (this.detailSticky) return;
+    setTimeout(() => {
+      if (this.detailMsg === msg && !this.detailSticky) this.detailMsg = '';
+    }, 3000);
+  }
+
+  /** 把原生/服务端抛出的错误整理成人能读的一句话 */
+  private formatErr(e: unknown): string {
+    const raw = ((e as Error)?.message || String(e) || '').trim();
+    if (!raw) return '未知错误';
+    // 原生下载会把服务端响应体原样带回来，形如：
+    //   服务端返回 HTTP 500：{"error":{"code":1007,"details":"resource not found","message":"..."}}
+    const m = raw.match(/^服务端返回 HTTP (\d+)：([\s\S]+)$/);
+    if (m) {
+      try {
+        const j = JSON.parse(m[2]) as {
+          error?: { message?: string; details?: string };
+          message?: string;
+          details?: string;
+        };
+        const err = j.error ?? j;
+        const bits = [err?.message, err?.details].filter(Boolean) as string[];
+        const tail = bits.length ? bits.join(' / ') : m[2].replace(/\s+/g, ' ').slice(0, 160);
+        return `服务端返回 HTTP ${m[1]}：${tail}`;
+      } catch {
+        return `服务端返回 HTTP ${m[1]}：${m[2].replace(/\s+/g, ' ').slice(0, 160)}`;
+      }
+    }
+    return raw.length > 300 ? `${raw.slice(0, 300)}…` : raw;
   }
 
   // ================= KB 列表 =================
@@ -173,6 +212,7 @@ export class LlKnowledgePage extends LitElement {
 
   private async openDetail(k: Knowledge) {
     this.detailMsg = '';
+    this.detailSticky = false;
     this.error = '';
     try {
       this.detail = await getKnowledge(k.id);
@@ -184,6 +224,7 @@ export class LlKnowledgePage extends LitElement {
   private closeDetail() {
     this.detail = null;
     this.detailMsg = '';
+    this.detailSticky = false;
   }
 
   private fileNameOf(d: Knowledge | KnowledgeDetail): string {
@@ -213,7 +254,7 @@ export class LlKnowledgePage extends LitElement {
     // 1) 已下载 → 复用
     const cached = this.dlMap[fileId];
     if (cached) {
-      this.detailSay('✅ 已下载，无需重复下载');
+      this.detailSay('✅ 已下载，无需重复下载', { sticky: true });
       return cached;
     }
 
@@ -232,7 +273,7 @@ export class LlKnowledgePage extends LitElement {
           ts: Date.now(),
         };
         this.markDownloaded(fileId, info);
-        this.detailSay('✅ 该文件已存在于下载目录');
+        this.detailSay('✅ 该文件已存在于下载目录', { sticky: true });
         return info;
       }
     } catch { /* 忽略，继续下载 */ }
@@ -257,7 +298,7 @@ export class LlKnowledgePage extends LitElement {
           ts: Date.now(),
         };
         this.markDownloaded(fileId, info);
-        this.detailSay(`✅ 已下载到「下载/WeKnora」(${this.formatSize(saved.size)})`);
+        this.detailSay(`✅ 已下载到「下载/WeKnora」(${this.formatSize(saved.size)})`, { sticky: true });
         return info;
       } catch (nativeErr) {
         const msg = ((nativeErr as Error)?.message || '').trim();
@@ -288,11 +329,12 @@ export class LlKnowledgePage extends LitElement {
       }
 
       this.markDownloaded(fileId, info);
-      this.detailSay(`✅ 已下载到「下载/WeKnora」(${this.formatSize(blob.size)})`);
+      this.detailSay(`✅ 已下载到「下载/WeKnora」(${this.formatSize(blob.size)})`, { sticky: true });
       return info;
     } catch (e) {
       console.error('[kb] download failed:', e);
-      this.detailSay('❌ 下载失败：' + (e as Error).message);
+      // sticky：错误信息必须留在屏幕上，否则用户「闪一下就看不到原因」
+      this.detailSay('❌ 下载失败：' + this.formatErr(e), { sticky: true });
       return null;
     } finally {
       // 只清掉自己的状态，不影响别的文件
@@ -338,7 +380,7 @@ export class LlKnowledgePage extends LitElement {
     } catch (e) {
       const m = ((e as Error).message || '').toLowerCase();
       if (m.includes('cancel')) return;
-      this.detailSay('分享失败：' + (e as Error).message);
+      this.detailSay('分享失败：' + this.formatErr(e), { sticky: true });
     }
   }
 
@@ -536,7 +578,7 @@ export class LlKnowledgePage extends LitElement {
         </div>
 
         ${this.detailMsg ? html`
-          <div class="detail-banner">${this.detailMsg}</div>
+          <div class="detail-banner ${this.detailSticky ? 'sticky' : ''}">${this.detailMsg}</div>
         ` : nothing}
 
         ${isDownloaded && info?.path ? html`

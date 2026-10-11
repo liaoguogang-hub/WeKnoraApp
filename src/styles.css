@@ -946,6 +946,14 @@ ll-agent-selector { display: inline-block; position: relative; }
   margin-right: auto;
 }
 
+/* 粘性提示（下载最终结果/错误）：不自动消失，所以要让用户一眼看出这是"要读的" */
+.detail-banner.sticky {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-weight: 500;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
 .detail-path {
   display: flex;
   align-items: center;
