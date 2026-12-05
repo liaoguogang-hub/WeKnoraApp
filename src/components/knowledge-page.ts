@@ -11,8 +11,8 @@
 import { LitElement, html, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import {
-  listKnowledgeBases, listKnowledge, getKnowledge,
-  type KnowledgeBase, type Knowledge, type KnowledgeDetail,
+  listAllKnowledgeBases, listKnowledge, getKnowledge, listOrganizations,
+  type KnowledgeBase, type Knowledge, type KnowledgeDetail, type Organization,
   loadSettings,
 } from '../lib/weknora-client';
 import {
@@ -38,7 +38,14 @@ export class LlKnowledgePage extends LitElement {
   protected createRenderRoot() { return this; }
 
   @state() private view: View = 'kbs';
+  /** 我自己空间的知识库 */
   @state() private kbs: KnowledgeBase[] = [];
+  /** 别人共享给我（我加入的组织/共享空间里）的知识库 */
+  @state() private sharedKbs: KnowledgeBase[] = [];
+  /** 共享空间列表（用于分组标题与来源说明） */
+  @state() private orgs: Organization[] = [];
+  /** 组织共享库加载失败时的提示（不影响「我的知识库」） */
+  @state() private sharedError = '';
   @state() private currentKB: KnowledgeBase | null = null;
   @state() private files: Knowledge[] = [];
   @state() private detail: KnowledgeDetail | null = null;
@@ -164,11 +171,27 @@ export class LlKnowledgePage extends LitElement {
 
   // ================= KB 列表 =================
 
+  /**
+   * 一次拉「我的知识库」+「共享给我的知识库」。
+   *
+   * ⚠️ 这里以前只调 /knowledge-bases，而它在 WeKnora 里**只返回当前空间自己的库**，
+   *    组织（共享空间）分享过来的库走的是另一个接口 /shared-knowledge-bases。
+   *    所以旧版在连共享空间时「只看得到自己的」，共享库根本没被请求过。
+   *
+   * 两个请求互不阻塞：共享接口 403/404（老服务端、Key 无权限）时只提示，
+   * 不能把整个知识库页拖黑。
+   */
   private async refreshKBs() {
     this.loading = true;
     this.error = '';
+    this.sharedError = '';
     try {
-      this.kbs = await listKnowledgeBases();
+      const { own, shared, error } = await listAllKnowledgeBases();
+      this.kbs = own;
+      this.sharedKbs = shared;
+      if (error) this.error = error;
+      // 组织列表只用来给「共享空间」区块做说明（没加入组织时给可解释的空态）
+      this.orgs = await listOrganizations();
     } catch (e) {
       this.error = (e as Error).message;
     } finally {
@@ -250,6 +273,17 @@ export class LlKnowledgePage extends LitElement {
     if (!d) return null;
     const fileId = d.id;
     const fileName = this.fileNameOf(d);
+
+    // 共享库（别人共享给我的）在服务端是「只读」：下载接口要求写入权限，
+    // 走 /knowledge/{id}/download 必定 403。这里提前拦下并说明原因，
+    // 而不是让用户看到一个 HTTP 403 的错误码。
+    if (this.currentKB?.shared) {
+      this.detailSay(
+        '❌ 共享知识库为只读，服务端不允许下载原文件。可在预览里阅读内容，或联系空间管理员开启编辑权限。',
+        { sticky: true },
+      );
+      return null;
+    }
 
     // 1) 已下载 → 复用
     const cached = this.dlMap[fileId];
@@ -447,36 +481,92 @@ export class LlKnowledgePage extends LitElement {
   }
 
   private renderKBs() {
+    const total = this.kbs.length + this.sharedKbs.length;
     return html`
       <div style="padding: var(--s-4); max-width: 820px; margin: 0 auto;">
         ${this.toast ? html`<div class="toast">${this.toast}</div>` : ''}
         ${this.error ? html`<div class="error">${this.error}</div>` : ''}
         <div style="margin-bottom: var(--s-3); font-size: 13px; color: var(--dim);">
-          ${this.kbs.length} 个知识库
+          ${this.kbs.length} 个我的知识库${this.sharedKbs.length ? ` · ${this.sharedKbs.length} 个共享给我` : ''}
         </div>
-        ${this.loading && this.kbs.length === 0 ? html`<div class="empty">加载中…</div>` : ''}
-        ${!this.loading && this.kbs.length === 0 ? html`
+        ${this.loading && total === 0 ? html`<div class="empty">加载中…</div>` : ''}
+        ${!this.loading && total === 0 ? html`
           <div class="empty">
             <div class="empty-icon">📚</div>
             <div>还没有知识库</div>
             <div style="font-size:12px;">去 WeKnora Web UI 创建</div>
           </div>
         ` : ''}
-        <div class="kb-grid">
-          ${this.kbs.map((kb) => html`
-            <div class="kb-card" @click=${() => this.openKB(kb)}>
-              <div class="kb-icon">📚</div>
-              <div class="kb-info">
-                <div class="kb-name">${kb.name}</div>
-                <div class="kb-meta">${kb.knowledge_count} 个文档 · ${kb.type}</div>
-                ${kb.description ? html`<div class="kb-desc">${kb.description}</div>` : ''}
-              </div>
-              <div class="kb-chevron">›</div>
-            </div>
-          `)}
-        </div>
+
+        ${this.kbs.length ? html`
+          <div class="kb-section-title">我的知识库</div>
+          <div class="kb-grid">${this.kbs.map((kb) => this.renderKBCard(kb))}</div>
+        ` : ''}
+
+        ${this.renderSharedSection()}
       </div>
     `;
+  }
+
+  private renderKBCard(kb: KnowledgeBase) {
+    return html`
+      <div class="kb-card ${kb.shared ? 'shared' : ''}" @click=${() => this.openKB(kb)}>
+        <div class="kb-icon">${kb.shared ? '🔗' : '📚'}</div>
+        <div class="kb-info">
+          <div class="kb-name">${kb.name}</div>
+          <div class="kb-meta">
+            ${kb.knowledge_count} 个文档 · ${kb.type}
+            ${kb.shared ? html` · <span class="kb-badge">${this.permissionLabel(kb)}</span>` : ''}
+          </div>
+          ${kb.shared && kb.org_name ? html`<div class="kb-desc">来自共享空间：${kb.org_name}</div>` : ''}
+          ${!kb.shared && kb.description ? html`<div class="kb-desc">${kb.description}</div>` : ''}
+        </div>
+        <div class="kb-chevron">›</div>
+      </div>
+    `;
+  }
+
+  /** 共享空间（组织）区块：别人共享给我的知识库 */
+  private renderSharedSection() {
+    if (this.sharedKbs.length === 0) {
+      // 没加入任何共享空间时，把「为什么没有」说清楚，而不是静默少一块
+      if (!this.loading && this.orgs.length === 0) {
+        return html`
+          <div class="kb-section-title">共享空间</div>
+          <div class="empty" style="font-size:13px;">
+            你还没有加入任何共享空间。加入后，空间里共享出来的知识库会自动出现在这里。
+          </div>
+        `;
+      }
+      return nothing;
+    }
+    // 按组织名分组，避免多个空间的库混在一起看不出来源
+    const groups = new Map<string, KnowledgeBase[]>();
+    for (const kb of this.sharedKbs) {
+      const key = kb.org_name || '共享空间';
+      const arr = groups.get(key) ?? [];
+      arr.push(kb);
+      groups.set(key, arr);
+    }
+    return html`
+      <div class="kb-section-title">共享空间</div>
+      ${[...groups.entries()].map(([orgName, list]) => html`
+        <div class="kb-org-head">
+          <span class="kb-org-name">🏢 ${orgName}</span>
+          <span class="kb-org-count">${list.length} 个库</span>
+        </div>
+        <div class="kb-grid">${list.map((kb) => this.renderKBCard(kb))}</div>
+      `)}
+    `;
+  }
+
+  private permissionLabel(kb: KnowledgeBase): string {
+    switch (kb.permission) {
+      case 'editor': return '可编辑';
+      case 'admin': return '可管理';
+      case 'viewer': return '只读';
+      default: return kb.permission || '共享';
+    }
   }
 
   private renderFolder() {

@@ -14,6 +14,7 @@ WeKnora 的 Android 原生客户端，基于 **Capacitor + Lit + TypeScript**，
 | ✅ 流式 SSE 渲染 | 8 种 response_type（answer / thinking / tool_call / tool_result / references / error） |
 | ✅ Agent 切换 UI | Agents 页 + 选择默认 Agent |
 | ✅ KB 管理 | Knowledge 页 + URL 导入 |
+| ✅ 共享空间知识库 | Knowledge 页分「我的知识库 / 共享空间」两块，共享库标注来源组织与权限（只读/可编辑） |
 | ✅ 主题切换 | Light / Dark / System 三档 |
 | ✅ Settings 引导 | 首次启动引导去 Settings 配置 baseUrl/apiKey |
 
@@ -153,7 +154,9 @@ adb shell "cat /data/local/tmp/backup.tar | run-as com.weknora.app tar xf -"
 | `GET /api/v1/messages/{session_id}/load` | 加载历史消息 |
 | `POST /api/v1/agent-chat/{session_id}` | **流式 Agent SSE** |
 | `GET /api/v1/agents` | Agent 列表 |
-| `GET /api/v1/knowledge-bases` | KB 列表 |
+| `GET /api/v1/knowledge-bases` | KB 列表（**只含当前空间自己的库**） |
+| `GET /api/v1/shared-knowledge-bases` | 共享给我的 KB（组织/共享空间）；行内 `knowledge_base` + `org_name`/`permission` |
+| `GET /api/v1/organizations` | 我加入的共享空间列表 |
 | `POST /api/v1/knowledge-bases/{id}/knowledge/url` | URL 导入 |
 
 ## 🔀 版本管理与发布

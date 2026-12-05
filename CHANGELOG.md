@@ -3,6 +3,39 @@
 本文件记录 WeKnoraApp 的所有重要变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.5] — 2026-12-05
+
+### 修复
+
+- **连上共享空间后看不到共享知识库（关键）**。知识库页以前只调 `GET /api/v1/knowledge-bases`，
+  而 WeKnora 的语义是：**这个接口只返回「当前空间自己的库」**。组织（共享空间）分享过来的库
+  走的是另一个接口 `GET /api/v1/shared-knowledge-bases`，旧版**从来没有请求过它** ——
+  所以表现就是「只有我自己的知识库，共享空间里的一个都看不到」，与 API Key 权限无关。
+
+  现在：知识库页并发拉两个接口，分成两块展示 ——
+
+  ```
+  我的知识库     ← /knowledge-bases
+  共享空间       ← /shared-knowledge-bases（按组织名分组，卡片标「只读 / 可编辑」）
+  ```
+
+  共享库卡片是虚线边框 + 🔗 图标 + 「来自共享空间：<组织名>」，避免和自己的库混在一起。
+  没加入任何组织时会明确提示「你还没有加入任何共享空间」，而不是静默少一块。
+
+  容错：`/shared-knowledge-bases` 返回 403/404（老服务端、Key 权限不足）时只降级为空，
+  不会把整个知识库页拖黑；「我的知识库」照常显示。
+
+- **共享库的文件「点了下载必定失败」**。共享库在服务端是跨空间只读：`GET /knowledge/{id}/download`
+  绑定的是 `Contributor + KBAccessWrite`（写权限），共享过来的 viewer 身份**必然 403**
+  （实测服务端返回 `403 resource not found`）。旧版会把这个 403 原样抛给用户。
+  现在：在共享库里点下载会直接给出可解释的提示（「共享知识库为只读，服务端不允许下载原文件」），
+  不再发无效请求。预览、文件列表、文件详情在共享库上仍然可用（实测 200）。
+
+### 其它
+
+- `weknora-client.ts` 新增 `listSharedKnowledgeBases()` / `listOrganizations()` / `listAllKnowledgeBases()`，
+  `KnowledgeBase` 类型补充 `shared / org_name / permission / share_id / source_tenant_id` 等共享字段。
+
 ## [0.3.4] — 2026-10-11
 
 ### 修复

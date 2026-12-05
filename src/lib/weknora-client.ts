@@ -77,6 +77,47 @@ export interface KnowledgeBase {
   type: string;
   knowledge_count: number;
   is_pinned: boolean;
+  /** 分块数（共享库的内嵌对象会带上，自己库可不填） */
+  chunk_count?: number;
+
+  // ---- 以下字段只在「其他人共享给我的库」上出现 ----
+  /** 是否为组织共享过来的库 */
+  shared?: boolean;
+  share_id?: string;
+  organization_id?: string;
+  /** 共享方空间/组织名，UI 用来分组与标注来源 */
+  org_name?: string;
+  /** 我在这个共享库上的权限：viewer（只读） / editor（可写） */
+  permission?: string;
+  /** 共享来源的 tenant id（用于区分「我的空间」与别的空间） */
+  source_tenant_id?: number;
+  /** 组织空间视图里服务端给的自有标记 */
+  is_mine?: boolean;
+}
+
+/** 组织（共享空间） */
+export interface Organization {
+  id: string;
+  name: string;
+  description?: string;
+  owner_tenant_id: number;
+  member_count: number;
+  share_count: number;
+  agent_share_count: number;
+  is_owner: boolean;
+  /** viewer | editor | admin */
+  my_role: string;
+}
+
+/** /shared-knowledge-bases 的原始行：KB 被包在 knowledge_base 里，外加共享元数据 */
+interface SharedKBRow {
+  knowledge_base: KnowledgeBase;
+  share_id?: string;
+  organization_id?: string;
+  org_name?: string;
+  permission?: string;
+  source_tenant_id?: number;
+  is_mine?: boolean;
 }
 
 export interface AgentEvent {
@@ -254,6 +295,70 @@ export async function listKnowledgeBases(): Promise<KnowledgeBase[]> {
   const resp = await api<any>('/knowledge-bases');
   const list = unwrap<KnowledgeBase[]>(resp);
   return Array.isArray(list) ? list : [];
+}
+
+/**
+ * 共享给我的知识库（组织/共享空间）。
+ *
+ * - 服务端：`GET /api/v1/shared-knowledge-bases`（WeKnora v0.9+）
+ * - 返回的每一行是 `{ knowledge_base: {...}, share_id, organization_id, org_name, permission, source_tenant_id }`
+ * - API Key 需要 full_access（或 retrieve + manage_spaces）；否则服务端会 403/空数组
+ * - 老版本服务端没有这个接口（404）→ 返回空数组，不影响「我的知识库」列表
+ */
+export async function listSharedKnowledgeBases(): Promise<KnowledgeBase[]> {
+  let resp: any;
+  try {
+    resp = await api<any>('/shared-knowledge-bases');
+  } catch (e) {
+    // 404 / 403：服务端不支持共享空间，或这个 Key 没有权限。降级为空，不打断主流程。
+    console.warn('[weknora] shared-knowledge-bases unavailable:', (e as Error).message);
+    return [];
+  }
+  const rows: SharedKBRow[] = Array.isArray(resp?.data) ? resp.data : [];
+  return rows
+    .map((row) => {
+      const kb = row?.knowledge_base;
+      if (!kb || !kb.id) return null;
+      return {
+        ...kb,
+        shared: true,
+        share_id: row.share_id,
+        organization_id: row.organization_id,
+        org_name: row.org_name,
+        permission: row.permission || 'viewer',
+        source_tenant_id: row.source_tenant_id,
+        is_mine: row.is_mine,
+      } as KnowledgeBase;
+    })
+    .filter((x): x is KnowledgeBase => x !== null);
+}
+
+/** 我加入的组织（共享空间）列表 */
+export async function listOrganizations(): Promise<Organization[]> {
+  try {
+    const resp = await api<any>('/organizations');
+    const list = resp?.data?.organizations ?? resp?.data;
+    return Array.isArray(list) ? (list as Organization[]) : [];
+  } catch (e) {
+    console.warn('[weknora] organizations unavailable:', (e as Error).message);
+    return [];
+  }
+}
+
+/** 一次拿全：我的知识库 + 共享给我的知识库（任一失败不影响另一个） */
+export async function listAllKnowledgeBases(): Promise<{
+  own: KnowledgeBase[];
+  shared: KnowledgeBase[];
+  error?: string;
+}> {
+  const [ownRes, sharedRes] = await Promise.allSettled([
+    listKnowledgeBases(),
+    listSharedKnowledgeBases(),
+  ]);
+  const own = ownRes.status === 'fulfilled' ? ownRes.value : [];
+  const shared = sharedRes.status === 'fulfilled' ? sharedRes.value : [];
+  const error = ownRes.status === 'rejected' ? (ownRes.reason as Error)?.message : undefined;
+  return { own, shared, error };
 }
 
 export async function importUrlToKB(kbId: string, url: string): Promise<void> {
