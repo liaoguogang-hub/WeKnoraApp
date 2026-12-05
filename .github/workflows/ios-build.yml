@@ -1,0 +1,79 @@
+name: iOS Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      upload_artifact:
+        description: 'upload build artifacts'
+        type: boolean
+        default: true
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build iOS App
+    runs-on: macos-14
+    timeout-minutes: 45
+    env:
+      NODE_VERSION: '20'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Setup CocoaPods
+        run: |
+          sudo gem install cocoapods --no-document
+          pod --version
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm run fetch-model
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Resolve pods
+        working-directory: ios/App
+        run: pod install
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Compile check (simulator, no signing)
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build | xcpretty || exit 1
+          echo "--- simulator build OK ---"
+
+      - name: Upload App bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeKnora-iOS-App
+          path: ios/App/build/DerivedData/Build/Products/Debug-iphonesimulator/App.app
+          if-no-files-found: warn
+          retention-days: 14

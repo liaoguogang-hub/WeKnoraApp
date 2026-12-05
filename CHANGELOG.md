@@ -3,6 +3,31 @@
 本文件记录 WeKnoraApp 的所有重要变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.0] — 2026-12-05
+
+### 新增
+
+- **iOS 平台**。同一份 `src/` 业务代码，新增 `ios/` 原生壳（Capacitor 6.2.4，部署目标 iOS 14.0+）。
+  - `npx cap add ios` 生成工程，Windows 上即可完成（`pod install` 由 CI 负责）
+  - Bundle ID `com.weknora.app`，版本 `0.3.5 / build 10`（与 Android 对齐）
+  - Info.plist 加 `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`（让「文件」App 能看到沙盒 Documents）
+  - App 图标从 Android 的 `ic_launcher.png` 放大到 1024×1024 并去 alpha（iOS 图标不允许透明通道）
+  - 新增 npm 脚本 `sync:ios` / `ios:open` / `ios:run`
+
+- **GitHub Actions 自动构建**（`.github/workflows/ios-build.yml`，`macos-14` runner）。
+  - 编译模拟器架构（`CODE_SIGNING_ALLOWED=NO`），**不需要任何证书**，用于抓工程级错误
+  - 产物 `App.app` 上传到 Actions Artifacts
+  - 触发：手动 `gh workflow run ios-build.yml`，或打 `v*` tag
+  - 文档见 [docs/IOS-BUILD.md](docs/IOS-BUILD.md)
+
+### 说明
+
+- iOS 版**不实现原生下载插件**：iOS 没有「公共下载目录」概念，下载走 JS 兜底
+  （`fetch` → blob → base64）。**30MB+ 的文件会有内存风险**，这是有意取舍 ——
+  Android 版的 `FileToolsPlugin.java`（552 行）依赖 `MediaStore`/`FileProvider`/`Intent`，无法平移。
+- 服务端侧无需改动：已确认 `https://43.143.76.55:11443` 返回 `access-control-allow-origin: *`，
+  SSE 流式经 Caddy 正常，WKWebView 与 Android WebView 共用同一套 `fetch` + `ReadableStream` 代码。
+
 ## [0.3.5] — 2026-12-05
 
 ### 修复

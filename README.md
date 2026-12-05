@@ -1,6 +1,9 @@
-# WeKnoraApp — Android 客户端
+# WeKnoraApp — 移动端客户端（Android / iOS）
 
-WeKnora 的 Android 原生客户端，基于 **Capacitor + Lit + TypeScript**，借鉴 [leoliao-app V36.2](D:/leoliao-app) 的成熟架构。
+WeKnora 的原生移动端客户端，基于 **Capacitor + Lit + TypeScript**，借鉴 [leoliao-app V36.2](D:/leoliao-app) 的成熟架构。
+
+**Android 与 iOS 共用同一份 `src/`**：iOS 版只是多一个 `ios/` 原生壳，业务代码零改动。
+iOS 构建走 GitHub Actions，见 [docs/IOS-BUILD.md](docs/IOS-BUILD.md)。
 
 ## 📦 已实现功能
 
@@ -19,6 +22,8 @@ WeKnora 的 Android 原生客户端，基于 **Capacitor + Lit + TypeScript**，
 | ✅ Settings 引导 | 首次启动引导去 Settings 配置 baseUrl/apiKey |
 
 ## 🚀 一键构建 APK
+
+> iOS 版见 [docs/IOS-BUILD.md](docs/IOS-BUILD.md)（GitHub Actions `macos-14` 编译）。
 
 ```powershell
 # 1. 装依赖
@@ -219,7 +224,7 @@ git push && git push origin v0.2.1
 - [ ] Message 全文搜索
 - [ ] Session 导出 / 分享
 - [ ] 离线缓存（Dexie）
-- [ ] iOS build
+- [ ] iOS build（工程已就绪，见 [docs/IOS-BUILD.md](docs/IOS-BUILD.md)）
 - [ ] Play Store 发布
 
 ## 🐛 已知踩坑（参考 leoliao V32）
