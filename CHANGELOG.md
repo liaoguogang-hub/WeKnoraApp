@@ -14,9 +14,15 @@
   - App 图标从 Android 的 `ic_launcher.png` 放大到 1024×1024 并去 alpha（iOS 图标不允许透明通道）
   - 新增 npm 脚本 `sync:ios` / `ios:open` / `ios:run`
 
-- **GitHub Actions 自动构建**（`.github/workflows/ios-build.yml`，`macos-14` runner）。
+- **无需 Mac、无需付费开发者账号即可装进 iPhone**。CI 额外产出一份**未签名 IPA**
+  （`CODE_SIGNING_REQUIRED=NO`，arm64 真机架构，约 22MB）。在 Windows 上用
+  [Sideloadly](https://sideloadly.io/) 填自己的免费 Apple ID 现场重签即可安装。
+  免费账号限制：**7 天过期**、**最多 3 个自签 App**。详见 [docs/IOS-BUILD.md](docs/IOS-BUILD.md) 第 0 节。
+
+- **GitHub Actions 自动构建**（`.github/workflows/ios-build.yml`，`macos-15` runner）。
   - 编译模拟器架构（`CODE_SIGNING_ALLOWED=NO`），**不需要任何证书**，用于抓工程级错误
-  - 产物 `App.app` 上传到 Actions Artifacts
+  - 编译真机 arm64 架构并打包 **未签名 IPA**，供 Sideloadly 二次签名
+  - 产物上传到 Actions Artifacts
   - 触发：手动 `gh workflow run ios-build.yml`，或打 `v*` tag
   - 文档见 [docs/IOS-BUILD.md](docs/IOS-BUILD.md)
 
